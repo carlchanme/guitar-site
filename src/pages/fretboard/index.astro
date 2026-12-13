@@ -1,0 +1,605 @@
+---
+import App from "../../layouts/App.astro";
+import Action from "../../components/Action.astro";
+import { KEYS_ALL, noteName, shortLabel, STRING_NAMES } from "../../lib/theory";
+
+const MODES = [
+  ["map", "Neck map"],
+  ["quiz", "Name the note"],
+  ["find", "Find every"],
+  ["shapes", "Shapes"],
+  ["keys", "Key quiz"],
+  ["theory", "Theory"],
+] as const;
+
+// Reference cards: one idea each, each linked to the drill that practises it.
+// Nothing here is a lesson; lessons go live only once the author can play them.
+const cards = [
+  { title: "The musical alphabet", go: "quiz", drill: "Practise: name the note",
+    body: "Seven letters, A to G, then it repeats. Most letters have a sharp or flat note between them. B to C and E to F do not. That makes 12 notes: A A# B C C# D D# E F F# G G#.",
+    example: "No E#, no B#. F is one fret above E. C is one fret above B." },
+  { title: "Sharps and flats on one string", go: "quiz", drill: "Practise: name the note",
+    body: "One fret is one half step. Up a fret is a sharp, down a fret is a flat, so one fret has two names: A# is Bb. Count from the open string.",
+    example: "Low E string from open: E F F# G G# A A# B C C# D D# E. Fret 12 is the open note again." },
+  { title: "Octave shapes", go: "find", drill: "Practise: find every",
+    body: "The same note one octave up is two strings higher and two frets along. Across the G to B step it costs three frets, because G to B is a major third.",
+    example: "G: low E fret 3 and D string fret 5. D: D string open and B string fret 3." },
+  { title: "The 5th fret rule", go: "quiz", drill: "Practise: name the note",
+    body: "Fret 5 of any string gives the open note of the string above it. Low E fret 5 is A, A fret 5 is D, D fret 5 is G. The exception is the G string: fret 4 is B. Use it to check your tuning.",
+    example: "E5 = A. A5 = D. D5 = G. G4 = B. B5 = E." },
+  { title: "The major scale", go: "shapes", drill: "See the Lesson 3 shape",
+    body: "Whole, whole, half, whole, whole, whole, half. A whole step is two frets, a half step is one. Lesson 3's six notes are the major scale without its 7th.",
+    example: "G major along the low E string: frets 3 5 7 8 10 12 14 15 = G A B C D E F# G." },
+  { title: "How CAGED shapes connect", go: "shapes", drill: "Practise: CAGED shapes",
+    body: "Five open chord shapes, C A G E D, each movable with a barre. They link end to end up the neck and then repeat. Read the key from the root on the shape's own string.",
+    example: "In C they sit at open, 3, 5, 8 and 10. C again at fret 12." },
+];
+---
+<App title="Fretboard trainer" description="Name the note, find every note, learn movable shapes and which key they are in. Standard tuning, frets 0 to 12.">
+  <div class="ft" id="ft">
+    <p class="crumb">Practice tool</p>
+    <h1>Fretboard trainer</h1>
+    <p class="mono ft-status" id="ft-status" aria-live="polite">Review: 0 due · Streak: 0 days · Known 0 of 78</p>
+
+    <nav class="tabs" aria-label="trainer modes">
+      {MODES.map(([id, label]) => <button type="button" class="tab" data-goto={id} aria-pressed={id === "map" ? "true" : "false"}>{label}</button>)}
+    </nav>
+
+    <!-- 1. neck map -->
+    <section data-mode="map" aria-labelledby="h-map">
+      <h2 id="h-map">Your neck</h2>
+      <p>All 78 positions, frets 0–12. Light is new, mid is learning, dark is known. The number is the Leitner box (1–5).</p>
+      <div class="map" id="ft-map" role="img" aria-label="progress map of all 78 positions"></div>
+      <p class="small muted" id="map-count"></p>
+      <p><Action variant="primary" id="start-review">Start review</Action></p>
+      <p class="small muted" id="review-note"></p>
+    </section>
+
+    <!-- 2. name the note -->
+    <section data-mode="quiz" aria-labelledby="h-quiz" hidden>
+      <h2 id="h-quiz">Name the note</h2>
+      <details class="opts" id="q-opts">
+        <summary><span id="q-opts-line"></span></summary>
+        <fieldset class="strings">
+          <legend class="small muted">Strings (low E and A first: the two bar chords are built on)</legend>
+          {STRING_NAMES.map((n, i) => <label class="chk"><input type="checkbox" class="q-string" value={i} /> {i === 0 ? "low E" : i === 5 ? "high e" : n}</label>)}
+        </fieldset>
+        <div class="range">
+          <label>From fret <select id="q-min">{[...Array(13).keys()].map((f) => <option value={f}>{f}</option>)}</select></label>
+          <label>to fret <select id="q-max">{[...Array(13).keys()].map((f) => <option value={f}>{f}</option>)}</select></label>
+        </div>
+      </details>
+      <p class="mono small muted" id="q-count"></p>
+      <div class="boardwrap" id="q-board"></div>
+      <p id="q-prompt" class="prompt">Which note is this?</p>
+      <div class="choices" id="q-choices">
+        {[0, 1, 2, 3, 4, 5].map((i) => <Action class="choice qc" data-i={i}>-</Action>)}
+      </div>
+      <p id="q-feedback" class="feedback" aria-live="polite"></p>
+      <p><Action variant="primary" id="q-next" hidden>Next</Action></p>
+    </section>
+
+    <!-- 3. find every -->
+    <section data-mode="find" aria-labelledby="h-find" hidden>
+      <h2 id="h-find">Find every note</h2>
+      <p><label>Note <select id="f-note"><option value="random">Random</option>{[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((p) => <option value={p}>{noteName(p)}</option>)}</select></label></p>
+      <p id="f-prompt" class="prompt"></p>
+      <div class="boardwrap" id="f-board"></div>
+      <p id="f-feedback" class="feedback" aria-live="polite"></p>
+      <p class="row-actions">
+        <Action id="f-reveal">Show the rest</Action>
+        <Action variant="primary" id="f-next" hidden>Next note</Action>
+      </p>
+    </section>
+
+    <!-- 4. shapes -->
+    <section data-mode="shapes" aria-labelledby="h-shapes" hidden>
+      <h2 id="h-shapes">Shapes</h2>
+      <p>Pick a shape and a key. Gold dots are the root. Fingerings are a suggestion: index finger on the lowest fret of the shape.</p>
+      <div class="ctl">
+        <label>Shape
+          <select id="s-family">
+            <option value="caged">CAGED major chords</option>
+            <option value="triad">Major triads, 3 strings</option>
+            <option value="minor">Minor pentatonic boxes</option>
+            <option value="major">Major pentatonic boxes</option>
+            <option value="lesson3">Lesson 3: G hexatonic</option>
+          </select>
+        </label>
+        <label>Variant <select id="s-variant"></select></label>
+        <label>Dots show
+          <select id="s-labels"><option value="fingers">Fingers</option><option value="notes">Note names</option></select>
+        </label>
+      </div>
+      <div class="keys" id="s-keys" role="group" aria-label="key">
+        {KEYS_ALL.map((k) => <Action class="keybtn" data-key={k} aria-pressed="false">{shortLabel(k)}</Action>)}
+      </div>
+      <h3 id="s-title" class="shape-title"></h3>
+      <div class="boardwrap" id="s-board"></div>
+      <ul class="plain" id="s-info"></ul>
+      <div id="s-ladder"></div>
+      <p><Action id="s-quiz" data-goto="keys">Quiz me on keys</Action></p>
+    </section>
+
+    <!-- 5. key quiz -->
+    <section data-mode="keys" aria-labelledby="h-keys" hidden>
+      <h2 id="h-keys">Key quiz</h2>
+      <div class="ctl">
+        <label>Question
+          <select id="k-type"><option value="key">Which key is this shape?</option><option value="fret">Which fret for this key?</option></select>
+        </label>
+        <label class="chk"><input type="checkbox" id="k-first" /> Home keys only (G, E, C, F)</label>
+      </div>
+      <p id="k-prompt" class="prompt"></p>
+      <div class="boardwrap" id="k-board"></div>
+      <div class="choices" id="k-choices">
+        {[0, 1, 2, 3, 4, 5].map((i) => <Action class="choice kc" data-i={i}>-</Action>)}
+      </div>
+      <div class="fretchoices" id="k-frets" hidden>
+        {[...Array(13).keys()].map((f) => <Action class="choice kf" data-fret={f}>{f === 0 ? "open" : f}</Action>)}
+      </div>
+      <p id="k-feedback" class="feedback" aria-live="polite"></p>
+      <p><Action variant="primary" id="k-next" hidden>Next</Action></p>
+    </section>
+
+    <!-- 6. theory -->
+    <section data-mode="theory" aria-labelledby="h-theory" hidden>
+      <h2 id="h-theory">Theory</h2>
+      <p>Short cards, one idea each. Reference, not lessons: the course only teaches what the author can already play.</p>
+      {cards.map((c) => (
+        <article class="tcard">
+          <p class="kicker">Reference</p>
+          <h3>{c.title}</h3>
+          <p>{c.body}</p>
+          <p class="mono small">{c.example}</p>
+          <p><Action variant="link" data-goto={c.go}>{c.drill}</Action></p>
+        </article>
+      ))}
+    </section>
+  </div>
+
+  <style is:global>
+    .ft [hidden]{display:none !important}
+    .ft{padding-bottom:72px}
+    .ft-status{margin:4px 0 16px;color:var(--ink-soft)}
+    .ft .tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);margin-bottom:8px}
+    .ft .tab{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--ink-soft);white-space:nowrap;padding:10px 12px}
+    .ft .tab[aria-pressed="true"]{color:var(--ink);font-weight:700;border-bottom-color:var(--ink)}
+    .ft h2{margin-top:24px}
+    .ft .shape-title{margin:16px 0 0}
+    .ft .prompt{font-size:var(--t-md);line-height:var(--lh-md);margin:8px 0}
+    .ft .boardwrap{overflow-x:auto;margin:12px 0;-webkit-overflow-scrolling:touch}
+    .ft .tboard{display:block;max-width:none}
+    .ft .tboard .hit{cursor:pointer}
+    .ft .tboard .hit:focus-visible{outline:2px solid var(--tone);outline-offset:-2px}
+    .ft .choices{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+    .ft .fretchoices{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin:12px 0}
+    .ft .choice{justify-content:center;min-height:56px;font-size:var(--t-md);font-weight:700}
+    .ft .choice.right{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+    .ft .choice.wrong{opacity:.45;text-decoration:line-through}
+    .ft .feedback{min-height:3em;margin:8px 0}
+    .ft .row-actions{display:flex;gap:8px;flex-wrap:wrap}
+    .ft .opts{margin:8px 0}
+    .ft .opts summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+    .ft .strings{border:0;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:4px 16px}
+    .ft .strings legend{padding:0;margin-bottom:4px}
+    .ft .chk{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px}
+    .ft .chk input{width:24px;height:24px;margin:0}
+    .ft .range{display:flex;gap:16px;flex-wrap:wrap}
+    .ft .range label,.ft .ctl label{color:var(--ink-soft);font-size:var(--t-xs)}
+    .ft select{min-height:44px;display:block;margin-top:4px;font-size:var(--t-base)}
+    .ft .range select{display:inline-block;margin-left:4px}
+    .ft .ctl{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin:12px 0}
+    .ft .keys{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:12px 0}
+    .ft .keybtn{justify-content:center;padding:10px 4px}
+    .ft .keybtn[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+    .ft .plain{list-style:none;padding:0;margin:8px 0}
+    .ft .plain li{margin:4px 0}
+    .ft .ladder{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+    .ft .ladder button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+    .ft .tcard{border-top:1px solid var(--line);padding-top:8px;margin-top:16px}
+    .ft .tcard h3{margin:4px 0}
+    .ft .tcard .action{min-height:44px}
+    .ft .map{display:grid;grid-template-columns:20px repeat(13,minmax(0,1fr));gap:2px;margin:16px 0 8px;font-family:var(--mono);font-size:var(--t-xs);font-variant-numeric:tabular-nums}
+    .ft .map > span{display:flex;align-items:center;justify-content:center;min-height:30px;border-radius:var(--radius)}
+    .ft .map .h{color:var(--ink-faint)}
+    .ft .map .c{background:var(--card);color:var(--ink-faint)}
+    .ft .map .c.learning{background:var(--ink-soft);color:var(--bg)}
+    .ft .map .c.known{background:var(--ink);color:var(--bg)}
+    @media (max-width:600px){
+      .ft .choices{grid-template-columns:repeat(3,1fr)}
+      .ft .keys{grid-template-columns:repeat(4,1fr)}
+    }
+  </style>
+
+  <script>
+    import { BOARD_PAD, boardSVG, type BoardDot } from "../../lib/board";
+    import {
+      KEYS_ALL, KEYS_FIRST, STRING_NAMES, allPositions, explain, makeChoices, noteAt, noteLabel, noteName, shortLabel,
+      octaveUp, posKey, positionsOf,
+    } from "../../lib/theory";
+    import type { Pos } from "../../lib/theory";
+    import { bumpStreak, dueCount, grade, isDue, liveStreak, pickNext, status, summary } from "../../lib/srs";
+        import {
+      CAGED_FORMS, INVERSIONS, TRIAD_SETS, cagedLadder, cagedShape, fitsNeck, lesson3Shape, maxFret, minFret,
+      pentatonicBox, triadShape,
+    } from "../../lib/shapes";
+    import type { Form, Shape } from "../../lib/shapes";
+
+    const STORE = "fretboard-trainer-v1";
+    import { fresh, parseSaved } from "../../lib/store";
+    import type { Saved } from "../../lib/store";
+    const load = (): Saved => {
+      try { return parseSaved(localStorage.getItem(STORE)); } catch { return fresh(); }
+    };
+    const todayStr = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+    const stringWord = (s: number) => (s === 0 ? "low E" : s === 5 ? "high e" : STRING_NAMES[s]);
+
+    function init() {
+      const root = document.getElementById("ft");
+      if (!root || root.dataset.bound) return;
+      root.dataset.bound = "1";
+      const $ = <T extends HTMLElement = HTMLElement>(sel: string) => root.querySelector(sel) as T;
+      const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...root.querySelectorAll(sel)] as T[];
+
+      let saved = load();
+      const persist = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { /* private mode: progress lasts this visit only */ } };
+      const practised = () => { saved.streak = bumpStreak(saved.streak, todayStr()); };
+
+      // ---------- shell: tabs, status line ----------
+      let mode = "map";
+      const go = (m: string) => {
+        mode = m;
+        $$("[data-mode]").forEach((s) => (s.hidden = s.dataset.mode !== m));
+        $$(".tab").forEach((t) => {
+          t.setAttribute("aria-pressed", String(t.dataset.goto === m));
+          if (t.dataset.goto === m) t.scrollIntoView({ inline: "center", block: "nearest" });
+        });
+        history.replaceState(null, "", `#${m}`);
+        if (m === "quiz" && !quiz.pos) { quiz.over = false; nextQuiz(); }
+        if (m === "find" && !find.started) startFind();
+        if (m === "shapes") renderShape();
+        if (m === "keys" && !kq.started) nextKey();
+        if (m === "map") renderMap();
+      };
+      root.addEventListener("click", (e) => {
+        const t = (e.target as HTMLElement).closest<HTMLElement>("[data-goto]");
+        if (t && root.contains(t)) { go(t.dataset.goto!); window.scrollTo({ top: 0 }); }
+      });
+
+      function renderStatus() {
+        const today = todayStr();
+        const due = dueCount(saved.cards, today);
+        const n = liveStreak(saved.streak, today);
+        const sm = summary(saved.cards, 78);
+        $("#ft-status").textContent = `Review: ${due} due · Streak: ${n} day${n === 1 ? "" : "s"} · Known ${sm.known} of 78`;
+      }
+
+      // ---------- neck map ----------
+      function renderMap() {
+        const today = todayStr();
+        let html = `<span class="h"></span>` + [...Array(13).keys()].map((f) => `<span class="h">${f}</span>`).join("");
+        for (let st = 5; st >= 0; st--) {
+          html += `<span class="h">${STRING_NAMES[st]}</span>`;
+          for (let f = 0; f <= 12; f++) {
+            const c = saved.cards[posKey({ string: st, fret: f })];
+            const s = status(c);
+            html += `<span class="c ${s}" title="${stringWord(st)} string, fret ${f}: ${s}">${c ? Number(c.box) | 0 : "·"}</span>`;
+          }
+        }
+        $("#ft-map").innerHTML = html;
+        const sm = summary(saved.cards, 78);
+        $("#map-count").textContent = `Known ${sm.known} · Learning ${sm.learning} · New ${sm.new}`;
+        const due = dueCount(saved.cards, today);
+        const btn = $("#start-review");
+        btn.textContent = due ? `Start review (${due} due)` : "Start the note quiz";
+        $("#review-note").textContent = due ? "Review asks only the positions that are due." : "Nothing is due. The quiz starts with low E and A and adds new positions.";
+        renderStatus();
+      }
+      $("#start-review").addEventListener("click", () => {
+        quiz.review = dueCount(saved.cards, todayStr()) > 0;
+        quiz.pos = null; quiz.over = false;
+        go("quiz");
+      });
+
+      // ---------- name the note ----------
+      const quiz = { review: false, pos: null as Pos | null, last: undefined as Pos | undefined, answered: false, asked: 0, right: 0, choices: [] as number[], over: false };
+      const qPool = () => {
+        const s = saved.settings;
+        if (quiz.review) return allPositions().filter((p) => isDue(saved.cards[posKey(p)], todayStr()));
+        return allPositions(s.strings, s.fretMin, s.fretMax);
+      };
+      const scrollTo = (wrap: HTMLElement, fret: number) => {
+        const c = wrap.querySelector<SVGElement>(`.dot[data-fret="${fret}"] circle, .hit[data-fret="${fret}"]`);
+        const x = c ? Number(c.getAttribute("cx") ?? (Number(c.getAttribute("x")) + Number(c.getAttribute("width")) / 2)) : 0;
+        wrap.scrollLeft = Math.max(0, x - wrap.clientWidth / 2);
+      };
+      function renderOptsLine() {
+        const s = saved.settings;
+        $("#q-opts-line").textContent = `Strings and frets: ${s.strings.map(stringWord).join(", ")} · frets ${s.fretMin}–${s.fretMax}`;
+      }
+      function nextQuiz() {
+        const pool = qPool();
+        const pos = pickNext(pool, saved.cards, todayStr(), Math.random, quiz.last);
+        quiz.answered = false;
+        $("#q-feedback").textContent = "";
+        ($("#q-next") as HTMLElement).hidden = true;
+        $("#q-count").textContent = quiz.review ? `Review · ${pool.length} due` : `${pool.length} positions in this set`;
+        renderOptsLine();
+        if (!pos) {
+          quiz.pos = null; quiz.over = true;
+          $("#q-board").innerHTML = "";
+          $("#q-prompt").textContent = quiz.review ? "Review done. Nothing else is due." : "Pick at least one string.";
+          $$(".qc").forEach((b) => (b.hidden = true));
+          quiz.review = false;
+          renderMap();
+          return;
+        }
+        quiz.over = false;
+        quiz.pos = pos;
+        quiz.choices = makeChoices(noteAt(pos.string, pos.fret));
+        $("#q-prompt").textContent = `Which note is this? ${stringWord(pos.string)} string, fret ${pos.fret}.`;
+        $$(".qc").forEach((b, i) => {
+          b.hidden = false; b.className = b.className.replace(/\s*(right|wrong)/g, "");
+          b.removeAttribute("disabled"); b.removeAttribute("aria-disabled");
+          b.textContent = shortLabel(quiz.choices[i]); b.dataset.pc = String(quiz.choices[i]);
+        });
+        $("#q-board").innerHTML = boardSVG({ dots: [{ string: pos.string, fret: pos.fret, label: "?", root: true }], ariaLabel: `Which note: ${stringWord(pos.string)} string, fret ${pos.fret}` });
+        scrollTo($("#q-board"), pos.fret);
+      }
+      $$(".qc").forEach((b) => b.addEventListener("click", () => {
+        if (!quiz.pos || quiz.answered) return;
+        quiz.answered = true;
+        const pos = quiz.pos, key = posKey(pos), actual = noteAt(pos.string, pos.fret), pc = Number(b.dataset.pc);
+        const ok = pc === actual;
+        saved.cards[key] = grade(saved.cards[key], ok, todayStr());
+        practised(); persist(); quiz.asked++; if (ok) quiz.right++; quiz.last = pos;
+        $$(".qc").forEach((x) => {
+          x.setAttribute("disabled", ""); x.setAttribute("aria-disabled", "true");
+          if (Number(x.dataset.pc) === actual) x.classList.add("right");
+          else if (x === b) x.classList.add("wrong");
+        });
+        $("#q-feedback").textContent = ok ? `Correct. ${explain(pos)}` : `Not ${noteLabel(pc)}. ${explain(pos)}`;
+        $("#q-board").innerHTML = boardSVG({ dots: [{ string: pos.string, fret: pos.fret, label: noteName(actual), root: true }], ariaLabel: `${explain(pos)}` });
+        scrollTo($("#q-board"), pos.fret);
+        $("#q-count").textContent = `${quiz.right} of ${quiz.asked} right this visit`;
+        const nx = $("#q-next"); nx.hidden = false; nx.focus();
+        renderStatus();
+      }));
+      $("#q-next").addEventListener("click", nextQuiz);
+      // settings
+      const applySettings = () => {
+        const strings = $$<HTMLInputElement>(".q-string").filter((c) => c.checked).map((c) => Number(c.value));
+        let lo = Number($<HTMLSelectElement>("#q-min").value), hi = Number($<HTMLSelectElement>("#q-max").value);
+        if (lo > hi) [lo, hi] = [hi, lo];
+        saved.settings = { ...saved.settings, strings: strings.length ? strings : [0, 1], fretMin: lo, fretMax: hi };
+        if (!strings.length) $$<HTMLInputElement>(".q-string").forEach((c) => (c.checked = saved.settings.strings.includes(Number(c.value))));
+        $<HTMLSelectElement>("#q-min").value = String(lo); $<HTMLSelectElement>("#q-max").value = String(hi);
+        persist(); quiz.review = false; quiz.over = false; quiz.pos = null; nextQuiz();
+      };
+      $$(".q-string, #q-min, #q-max").forEach((el) => el.addEventListener("change", applySettings));
+
+      // ---------- find every ----------
+      const find = { target: 0, found: new Set<string>(), started: false, done: false, shown: false, misses: 0 };
+      const fWrap = $("#f-board");
+      const targets = () => positionsOf(find.target);
+      function drawFind(focus?: Pos) {
+        const keep = fWrap.scrollLeft;
+        const dots: BoardDot[] = [];
+        for (const p of targets()) {
+          const k = posKey(p);
+          if (find.found.has(k)) dots.push({ ...p, label: noteName(find.target), root: true });
+          else if (find.shown) dots.push({ ...p, label: noteName(find.target), dim: true });
+        }
+        const links: [BoardDot, BoardDot][] = [];
+        if (find.done) for (const p of targets()) { const up = octaveUp(p); if (up && find.found.has(posKey(up))) links.push([p, up]); }
+        fWrap.innerHTML = boardSVG({ hits: !find.done, dots, links, ariaLabel: `Find every ${noteName(find.target)} on the neck` });
+        fWrap.scrollLeft = keep;
+        if (focus) fWrap.querySelector<SVGElement>(`.hit[data-string="${focus.string}"][data-fret="${focus.fret}"]`)?.focus();
+      }
+      function startFind() {
+        find.started = true; find.done = false; find.shown = false; find.misses = 0; find.found = new Set();
+        const sel = $<HTMLSelectElement>("#f-note").value;
+        find.target = sel === "random" ? Math.floor(Math.random() * 12) : Number(sel);
+        ($("#f-next") as HTMLElement).hidden = true; ($("#f-reveal") as HTMLElement).hidden = false;
+        $("#f-feedback").textContent = "";
+        updateFindPrompt(); drawFind(); fWrap.scrollLeft = 0;
+      }
+      function updateFindPrompt() {
+        const left = targets().length - [...find.found].length;
+        $("#f-prompt").textContent = find.done ? `Found all ${targets().length} ${noteLabel(find.target)}.` : `Tap every ${noteLabel(find.target)}, frets 0–12. ${left} to go.`;
+      }
+      function tapFind(p: Pos) {
+        if (find.done) return;
+        const k = posKey(p);
+        if (find.found.has(k)) return;
+        const actual = noteAt(p.string, p.fret);
+        if (actual === find.target) {
+          find.found.add(k);
+          $("#f-feedback").textContent = `Yes. ${explain(p)}`;
+          practised(); persist(); renderStatus();
+          if (find.found.size === targets().length) finishFind(); else updateFindPrompt();
+        } else {
+          find.misses++;
+          $("#f-feedback").textContent = `No, that is ${noteLabel(actual)}. ${explain(p)}`;
+        }
+        drawFind(find.done ? undefined : p);
+      }
+      function finishFind() {
+        find.done = true;
+        ($("#f-next") as HTMLElement).hidden = false; ($("#f-reveal") as HTMLElement).hidden = true;
+        updateFindPrompt();
+        $("#f-feedback").textContent = `Octave shapes: each dashed line joins the same note two strings up and two frets along (three across the G to B step). ${find.misses ? `Misses: ${find.misses}.` : "No misses."}`;
+        ($("#f-next") as HTMLElement).focus();
+      }
+      const hitOf = (e: Event) => (e.target as Element).closest<SVGElement>(".hit");
+      fWrap.addEventListener("click", (e) => { const h = hitOf(e); if (h) tapFind({ string: Number(h.dataset.string), fret: Number(h.dataset.fret) }); });
+      fWrap.addEventListener("keydown", (e) => {
+        const ke = e as KeyboardEvent; const h = hitOf(e);
+        if (h && (ke.key === "Enter" || ke.key === " ")) { e.preventDefault(); tapFind({ string: Number(h.dataset.string), fret: Number(h.dataset.fret) }); }
+      });
+      $("#f-reveal").addEventListener("click", () => {
+        find.shown = true; find.done = true;
+        ($("#f-next") as HTMLElement).hidden = false; ($("#f-reveal") as HTMLElement).hidden = true;
+        $("#f-prompt").textContent = `All ${targets().length} ${noteLabel(find.target)}. Gold dots you found, pale dots you missed.`;
+        $("#f-feedback").textContent = "";
+        drawFind();
+      });
+      $("#f-next").addEventListener("click", startFind);
+      $("#f-note").addEventListener("change", startFind);
+
+      // ---------- shapes ----------
+      const sh = { family: "caged", variant: "G" as string, key: 7, labels: "fingers" };
+      const VARIANTS: Record<string, [string, string][]> = {
+        caged: CAGED_FORMS.map((f) => [f, `${f} form`]),
+        triad: TRIAD_SETS.flatMap((s, i) => INVERSIONS.map((inv, j) => [`${i}-${j}`, `${s.id} · ${inv}`] as [string, string])),
+        minor: [1, 2, 3, 4, 5].map((b) => [String(b), `Box ${b}`]),
+        major: [1, 2, 3, 4, 5].map((b) => [String(b), `Box ${b}`]),
+        lesson3: [["1", "Frets 2–5"]],
+      };
+      const FIRST: Record<string, string> = { caged: "E", triad: "0-0", minor: "1", major: "1", lesson3: "1" };
+      function buildShape(): Shape {
+        const { family, variant, key } = sh;
+        if (family === "caged") return cagedShape(variant as Form, key);
+        if (family === "triad") { const [s, i] = variant.split("-").map(Number); return triadShape(key, s, i); }
+        if (family === "lesson3") return lesson3Shape();
+        return pentatonicBox(family as "minor" | "major", key, Number(variant));
+      }
+      const rootsText = (s: Shape) => s.dots.filter((d) => d.root).map((d) => `${stringWord(d.string)} string fret ${d.fret}`).join(", ");
+      function renderVariants() {
+        const sel = $<HTMLSelectElement>("#s-variant");
+        sel.innerHTML = VARIANTS[sh.family].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+        if (!VARIANTS[sh.family].some(([v]) => v === sh.variant)) sh.variant = FIRST[sh.family];
+        sel.value = sh.variant;
+        sel.disabled = sh.family === "lesson3";
+        $("#s-keys").hidden = sh.family === "lesson3";
+      }
+      // A shape board sized to its dots and shrunk to fit the column: no sideways scroll on a phone.
+      const shapeBoard = (s: Shape, wrap: HTMLElement, dots: BoardDot[], label: string) => {
+        const fretStart = minFret(s);
+        const fretEnd = Math.max(maxFret(s), fretStart + 3);
+        const cols = fretEnd - Math.max(fretStart, 1) + 1;
+        const avail = (wrap.clientWidth || 358) - BOARD_PAD.left - BOARD_PAD.right - (fretStart === 0 ? BOARD_PAD.open : 0);
+        const fw = Math.max(36, Math.min(60, Math.floor(avail / cols)));
+        return boardSVG({ fretStart, fretEnd, dots, muted: s.muted, fw, ariaLabel: label });
+      };
+      function renderShape() {
+        const s = buildShape();
+        $$(".keybtn").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.key) === sh.key)));
+        const dots: BoardDot[] = s.dots.map((d) => ({
+          string: d.string, fret: d.fret, root: d.root,
+          label: sh.labels === "notes" ? noteName(noteAt(d.string, d.fret)) : String(d.finger),
+        }));
+        const keyName = sh.family === "lesson3" ? "G" : noteLabel(sh.key);
+        $("#s-title").textContent = sh.family === "lesson3" ? s.title : `${s.title} in ${keyName}`;
+        $("#s-board").innerHTML = shapeBoard(s, $("#s-board"), dots, `${s.title} in ${keyName}`);
+        const info: string[] = [];
+        info.push(`Gold = root: ${rootsText(s)}.`);
+        if (s.muted.length && sh.family !== "triad") info.push(`Do not play: ${s.muted.map(stringWord).join(", ")} (marked ×).`);
+        if (sh.family === "caged") info.push(s.position === 0 ? "Open position: no barre." : `Barre at fret ${s.position}. Open strings in the open chord become the barre.`);
+        if (sh.family === "caged" || sh.family === "triad") info.push(`Notes, low to high: ${[...s.dots].sort((a, b) => a.string - b.string).map((d) => noteName(noteAt(d.string, d.fret))).join(" ")}.`);
+        if (sh.family === "lesson3") info.push("Play the dots in number order, low string to high. Practice: 1–7 ten times, then over G, C, D, Em.");
+        if (sh.labels === "fingers" && sh.family !== "lesson3") info.push("Numbers are fingers: 1 index, 2 middle, 3 ring, 4 little. 0 is an open string.");
+        if (sh.family === "minor" || sh.family === "major") info.push(s.dots.some((d) => d.shift) ? "Two notes on every string." : "Two notes on every string. One finger per fret.");
+        if (maxFret(s) > 12) info.push("This one runs past fret 12; the neck repeats there.");
+        if (sh.family === "triad" && s.dots.every((d) => d.fret === 0)) info.push("All open strings here. The same shape moves up the neck: slide it up and it is a different key.");
+        const shifted = s.dots.filter((d) => d.shift).sort((a, b) => a.fret - b.fret);
+        if (shifted.length === 2) info.push(`${stringWord(shifted[0].string)} string: index on fret ${shifted[0].fret}, little finger on fret ${shifted[1].fret}. The other strings are held one fret higher than the index.`);
+        $("#s-info").innerHTML = info.map((t) => `<li>${t}</li>`).join("");
+        const ladder = $("#s-ladder");
+        if (sh.family === "caged") {
+          ladder.innerHTML = `<p class="small muted">The five forms in ${keyName}, from the nut up. They link end to end.</p><div class="ladder">` +
+            cagedLadder(sh.key).map((x) => `<button type="button" data-form="${x.title[0]}" aria-pressed="${x.title[0] === sh.variant}">${x.title[0]} · ${x.position === 0 ? "open" : "fret " + x.position}</button>`).join("") + `</div>`;
+        } else ladder.innerHTML = "";
+      }
+      $("#s-family").addEventListener("change", (e) => { sh.family = (e.target as HTMLSelectElement).value; renderVariants(); renderShape(); });
+      $("#s-variant").addEventListener("change", (e) => { sh.variant = (e.target as HTMLSelectElement).value; renderShape(); });
+      $("#s-labels").addEventListener("change", (e) => { sh.labels = (e.target as HTMLSelectElement).value; renderShape(); });
+      $$(".keybtn").forEach((b) => b.addEventListener("click", () => { sh.key = Number(b.dataset.key); renderShape(); }));
+      $("#s-ladder").addEventListener("click", (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLElement>("[data-form]");
+        if (b) { sh.variant = b.dataset.form!; $<HTMLSelectElement>("#s-variant").value = sh.variant; renderShape(); }
+      });
+
+      // ---------- key quiz ----------
+      const kq = { started: false, shape: null as Shape | null, answered: false, type: "key", over: false };
+      const firstOnly = () => $<HTMLInputElement>("#k-first").checked;
+      function randomShape(): Shape {
+        const keys = firstOnly() ? KEYS_FIRST : KEYS_ALL;
+        for (let i = 0; i < 200; i++) {
+          const key = keys[Math.floor(Math.random() * keys.length)];
+          const s = Math.random() < 0.6
+            ? cagedShape(CAGED_FORMS[Math.floor(Math.random() * 5)], key)
+            : triadShape(key, Math.floor(Math.random() * 3), Math.floor(Math.random() * 3));
+          if (fitsNeck(s) && (!kq.shape || s.id !== kq.shape.id)) return s;
+        }
+        return cagedShape("E", 7);
+      }
+      const shapeDots = (s: Shape): BoardDot[] => s.dots.map((d) => ({ string: d.string, fret: d.fret, root: d.root, label: String(d.finger) }));
+      const drawShape = (s: Shape) => {
+        $("#k-board").innerHTML = shapeBoard(s, $("#k-board"), shapeDots(s), s.title);
+      };
+      const shapeName = (s: Shape) => (s.id.startsWith("caged") ? `${s.title[0]}-form major chord` : `${s.title} major triad`);
+      function nextKey() {
+        kq.started = true; kq.answered = false;
+        kq.type = $<HTMLSelectElement>("#k-type").value;
+        const s = randomShape(); kq.shape = s;
+        $("#k-feedback").textContent = "";
+        ($("#k-next") as HTMLElement).hidden = true;
+        const keyMode = kq.type === "key";
+        $("#k-choices").hidden = !keyMode; $("#k-frets").hidden = keyMode;
+        if (keyMode) {
+          drawShape(s);
+          $("#k-prompt").textContent = `This is a ${shapeName(s)}. Which key? The gold dot is the root.`;
+          const choices = makeChoices(s.keyPc);
+          $$(".kc").forEach((b, i) => { b.className = b.className.replace(/\s*(right|wrong)/g, ""); b.removeAttribute("disabled"); b.removeAttribute("aria-disabled"); b.textContent = shortLabel(choices[i]); b.dataset.pc = String(choices[i]); });
+        } else {
+          $("#k-board").innerHTML = boardSVG({ fretEnd: 12, ariaLabel: "empty fretboard" });
+          $("#k-prompt").textContent = `Play the ${shapeName(s)} in ${noteLabel(s.keyPc)}. Which fret is its root on the ${stringWord(s.rootString)} string?`;
+          $$(".kf").forEach((b) => { b.className = b.className.replace(/\s*(right|wrong)/g, ""); b.removeAttribute("disabled"); b.removeAttribute("aria-disabled"); });
+        }
+      }
+      function finishKey(ok: boolean, wrongLabel: string) {
+        const s = kq.shape!;
+        kq.answered = true; practised(); persist(); renderStatus();
+        drawShape(s);
+        const why = explain({ string: s.rootString, fret: s.rootFret });
+        const where = s.id.startsWith("caged") ? `The ${s.title[0]} form keeps its root on the ${stringWord(s.rootString)} string.` : `This root sits on the ${stringWord(s.rootString)} string.`;
+        $("#k-feedback").textContent = `${ok ? "Correct." : `Not ${wrongLabel}.`} ${where} ${why} So it is ${noteLabel(s.keyPc)}.`;
+        const nx = $("#k-next"); nx.hidden = false; nx.focus();
+      }
+      $$(".kc").forEach((b) => b.addEventListener("click", () => {
+        if (!kq.shape || kq.answered) return;
+        const pc = Number(b.dataset.pc), ok = pc === kq.shape.keyPc;
+        $$(".kc").forEach((x) => { x.setAttribute("disabled", ""); x.setAttribute("aria-disabled", "true"); if (Number(x.dataset.pc) === kq.shape!.keyPc) x.classList.add("right"); else if (x === b) x.classList.add("wrong"); });
+        finishKey(ok, noteLabel(pc));
+      }));
+      $$(".kf").forEach((b) => b.addEventListener("click", () => {
+        if (!kq.shape || kq.answered) return;
+        const f = Number(b.dataset.fret), ok = f === kq.shape.rootFret;
+        $$(".kf").forEach((x) => { x.setAttribute("disabled", ""); x.setAttribute("aria-disabled", "true"); if (Number(x.dataset.fret) === kq.shape!.rootFret) x.classList.add("right"); else if (x === b) x.classList.add("wrong"); });
+        finishKey(ok, f === 0 ? "open" : `fret ${f}`);
+      }));
+      $("#k-next").addEventListener("click", nextKey);
+      $("#k-type").addEventListener("change", nextKey);
+      $("#k-first").addEventListener("change", nextKey);
+
+      // ---------- start ----------
+      $$<HTMLInputElement>(".q-string").forEach((c) => (c.checked = saved.settings.strings.includes(Number(c.value))));
+      $<HTMLSelectElement>("#q-min").value = String(saved.settings.fretMin);
+      $<HTMLSelectElement>("#q-max").value = String(saved.settings.fretMax);
+      $<HTMLInputElement>("#k-first").checked = saved.settings.keysFirstOnly;
+      $("#k-first").addEventListener("change", () => { saved.settings.keysFirstOnly = firstOnly(); persist(); });
+      $<HTMLSelectElement>("#s-family").value = sh.family;
+      renderVariants();
+      renderMap();
+      const start = location.hash.slice(1);
+      go(["map", "quiz", "find", "shapes", "keys", "theory"].includes(start) ? start : "map");
+    }
+
+    document.addEventListener("astro:page-load", init);
+  </script>
+</App>

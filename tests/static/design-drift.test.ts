@@ -46,6 +46,7 @@ describe("DESIGN.md → Colors: the accent budget", () => {
     "src/components/ExerciseTimer.astro", // the ring at zero is the "done" status mark (2026-09-22)
     "src/pages/progress.astro",         // "now" fill is a status mark
     "src/lib/fretboard.js",             // root dot via --root
+    "src/lib/board.ts",                 // trainer board: root dot via --root (same rule, 2026-12-13)
     "src/pages/reference/index.astro",  // legend for the root dot
   ]);
   it("only status marks and the one primary action reference --accent", () => {

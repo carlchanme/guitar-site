@@ -4,6 +4,6 @@ import { getViteConfig } from "astro/config";
 // Vitest runs on Astro's Vite config.
 export default getViteConfig({
   test: {
-    include: ["tests/static/**/*.test.ts", "tests/components/**/*.test.ts"],
+    include: ["tests/static/**/*.test.ts", "tests/components/**/*.test.ts", "tests/lib/**/*.test.ts"],
   },
 });
