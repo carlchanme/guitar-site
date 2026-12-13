@@ -169,7 +169,7 @@ const cards = [
     .ft .shape-title{margin:16px 0 0}
     .ft .prompt{font-size:var(--t-md);line-height:var(--lh-md);margin:8px 0}
     .ft .boardwrap{overflow-x:auto;margin:12px 0;-webkit-overflow-scrolling:touch}
-    .ft .tboard{display:block;max-width:none}
+    .ft .tboard{display:block;max-width:none;margin:0 auto}
     .ft .tboard .hit{cursor:pointer}
     .ft .tboard .hit:focus-visible{outline:2px solid var(--tone);outline-offset:-2px}
     .ft .choices{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
@@ -259,8 +259,8 @@ const cards = [
           if (t.dataset.goto === m) t.scrollIntoView({ inline: "center", block: "nearest" });
         });
         history.replaceState(null, "", `#${m}`);
-        if (m === "quiz" && !quiz.pos) { quiz.over = false; nextQuiz(); }
-        if (m === "find" && !find.started) startFind();
+        if (m === "quiz") { if (!quiz.pos) { quiz.over = false; nextQuiz(); } else drawQuizBoard(); }
+        if (m === "find") { if (!find.started) startFind(); else drawFind(); }
         if (m === "shapes") renderShape();
         if (m === "keys" && !kq.started) nextKey();
         if (m === "map") renderMap();
@@ -317,6 +317,20 @@ const cards = [
         const x = c ? Number(c.getAttribute("cx") ?? (Number(c.getAttribute("x")) + Number(c.getAttribute("width")) / 2)) : 0;
         wrap.scrollLeft = Math.max(0, x - wrap.clientWidth / 2);
       };
+      // Full 0-12 neck fits the wrapper when frets can be >= 44px (tap minimum); below that, 44px frets and sideways scroll.
+      const fullFw = (wrap: HTMLElement) => {
+        const avail = (wrap.clientWidth || 0) - BOARD_PAD.left - BOARD_PAD.open - BOARD_PAD.right;
+        return avail > 0 ? Math.max(44, Math.min(90, Math.floor(avail / 12))) : 60;
+      };
+      const drawQuizBoard = () => {
+        const pos = quiz.pos;
+        if (!pos) return;
+        const wrap = $("#q-board");
+        const label = quiz.answered ? noteName(noteAt(pos.string, pos.fret)) : "?";
+        wrap.innerHTML = boardSVG({ dots: [{ string: pos.string, fret: pos.fret, label, root: true }], fw: fullFw(wrap),
+          ariaLabel: quiz.answered ? explain(pos) : `Which note: ${stringWord(pos.string)} string, fret ${pos.fret}` });
+        scrollTo(wrap, pos.fret);
+      };
       function renderOptsLine() {
         const s = saved.settings;
         $("#q-opts-line").textContent = `Strings and frets: ${s.strings.map(stringWord).join(", ")} · frets ${s.fretMin}–${s.fretMax}`;
@@ -347,8 +361,7 @@ const cards = [
           b.removeAttribute("disabled"); b.removeAttribute("aria-disabled");
           b.textContent = shortLabel(quiz.choices[i]); b.dataset.pc = String(quiz.choices[i]);
         });
-        $("#q-board").innerHTML = boardSVG({ dots: [{ string: pos.string, fret: pos.fret, label: "?", root: true }], ariaLabel: `Which note: ${stringWord(pos.string)} string, fret ${pos.fret}` });
-        scrollTo($("#q-board"), pos.fret);
+        drawQuizBoard();
       }
       $$(".qc").forEach((b) => b.addEventListener("click", () => {
         if (!quiz.pos || quiz.answered) return;
@@ -363,8 +376,7 @@ const cards = [
           else if (x === b) x.classList.add("wrong");
         });
         $("#q-feedback").textContent = ok ? `Correct. ${explain(pos)}` : `Not ${noteLabel(pc)}. ${explain(pos)}`;
-        $("#q-board").innerHTML = boardSVG({ dots: [{ string: pos.string, fret: pos.fret, label: noteName(actual), root: true }], ariaLabel: `${explain(pos)}` });
-        scrollTo($("#q-board"), pos.fret);
+        drawQuizBoard();
         $("#q-count").textContent = `${quiz.right} of ${quiz.asked} right this visit`;
         const nx = $("#q-next"); nx.hidden = false; nx.focus();
         renderStatus();
@@ -396,10 +408,20 @@ const cards = [
         }
         const links: [BoardDot, BoardDot][] = [];
         if (find.done) for (const p of targets()) { const up = octaveUp(p); if (up && find.found.has(posKey(up))) links.push([p, up]); }
-        fWrap.innerHTML = boardSVG({ hits: !find.done, dots, links, ariaLabel: `Find every ${noteName(find.target)} on the neck` });
+        fWrap.innerHTML = boardSVG({ hits: !find.done, dots, links, fw: fullFw(fWrap), ariaLabel: `Find every ${noteName(find.target)} on the neck` });
         fWrap.scrollLeft = keep;
         if (focus) fWrap.querySelector<SVGElement>(`.hit[data-string="${focus.string}"][data-fret="${focus.fret}"]`)?.focus();
       }
+      let rz: number | undefined;
+      const ac = new AbortController();
+      document.addEventListener("astro:before-swap", () => ac.abort(), { once: true });
+      window.addEventListener("resize", () => {
+        clearTimeout(rz);
+        rz = window.setTimeout(() => {
+          if (!$("#q-board").closest("[data-mode]")?.hidden) drawQuizBoard();
+          if (find.started && !fWrap.closest<HTMLElement>("[data-mode]")?.hidden) drawFind();
+        }, 150);
+      }, { signal: ac.signal });
       function startFind() {
         find.started = true; find.done = false; find.shown = false; find.misses = 0; find.found = new Set();
         const sel = $<HTMLSelectElement>("#f-note").value;
